@@ -9,8 +9,8 @@ mvn clean package
 ## Запуск
 
 ```bash
-java -Dapp.config=config/dev.properties -jar target/library-project-1.0-SNAPSHOT.jar
-java -Dapp.config=config/test.properties -jar target/library-project-1.0-SNAPSHOT.jar
+java "-Dapp.config=config/dev.properties" -jar target/library-project-1.0-SNAPSHOT.jar
+java "-Dapp.config=config/test.properties" -jar target/library-project-1.0-SNAPSHOT.jar
 ```
 
 Выход из приложения: команда `quit`.
@@ -18,12 +18,18 @@ java -Dapp.config=config/test.properties -jar target/library-project-1.0-SNAPSHO
 ## Проверка конфигурации
 
 ```bash
-java -Dapp.config=config/dev.properties -cp target/library-project-1.0-SNAPSHOT.jar org.library.config.ApplicationConfig
+java "-Dapp.config=config/dev.properties" -cp target/library-project-1.0-SNAPSHOT.jar org.library.config.ApplicationConfig
 ```
 
 ## Секрет для продления срока
 
-Windows:
+Windows PowerShell:
+
+```powershell
+$env:LIBRARY_EXTENSION_SECRET="fake-secret"
+```
+
+Windows cmd:
 
 ```bat
 set LIBRARY_EXTENSION_SECRET=fake-secret
