@@ -3,17 +3,22 @@ package org.library.service;
 import io.micrometer.core.instrument.Timer;
 import org.apache.commons.validator.routines.EmailValidator;
 import org.apache.commons.validator.routines.ISBNValidator;
+import org.library.config.ApplicationConfig;
 import org.library.model.Book;
 import org.library.model.Reader;
 import org.library.monitoring.LibraryMetrics;
 import org.library.repository.BookRepository;
 import org.library.repository.ReaderRepository;
+import org.library.exception.AccessDeniedException;
 import org.library.exception.BookAlreadyBorrowedException;
 import org.library.exception.BookNotFoundException;
 import org.library.exception.BookNotBorrowedException;
+import org.library.exception.InvalidLoanPeriodException;
+import org.library.exception.LoanLimitExceededException;
 import org.library.exception.ReaderNotFoundException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import java.time.LocalDate;
 import java.util.List;
 
 public class Library {
@@ -25,10 +30,12 @@ public class Library {
 
     private final BookRepository bookRepository;
     private final ReaderRepository readerRepository;
+    private final ApplicationConfig config;
 
-    public Library(BookRepository bookRepository, ReaderRepository readerRepository) {
+    public Library(BookRepository bookRepository, ReaderRepository readerRepository, ApplicationConfig config) {
         this.bookRepository = bookRepository;
         this.readerRepository = readerRepository;
+        this.config = config;
     }
 
     public void addReader(Reader reader) {
@@ -56,11 +63,22 @@ public class Library {
                 throw new BookAlreadyBorrowedException(bookId);
             }
 
-            book.borrowTo(readerId);
+            long heldByReader = bookRepository.getAll().stream()
+                    .filter(b -> b.isBorrowed() && b.getReaderId() == readerId)
+                    .count();
+            if (heldByReader >= config.getMaxBooksPerReader()) {
+                LOG.warn("Loan limit reached: readerId={} already holds {} book(s), limit={}",
+                        readerId, heldByReader, config.getMaxBooksPerReader());
+                LibraryMetrics.operationFailed();
+                throw new LoanLimitExceededException(readerId, config.getMaxBooksPerReader());
+            }
+
+            LocalDate dueDate = LocalDate.now().plusDays(config.getLoanPeriodDays());
+            book.borrowTo(readerId, dueDate);
             bookRepository.update(book);
             LibraryMetrics.bookBorrowed();
             LibraryMetrics.operationSucceeded();
-            LOG.info("Book borrowed: bookId={}, readerId={}", bookId, readerId);
+            LOG.info("Book borrowed: bookId={}, readerId={}, dueDate={}", bookId, readerId, dueDate);
         } catch (BookNotFoundException | ReaderNotFoundException e) {
             LOG.error("Borrowing failed: bookId={}, readerId={}", bookId, readerId, e);
             LibraryMetrics.operationFailed();
@@ -96,6 +114,29 @@ public class Library {
         } finally {
             LibraryMetrics.stopTimer(sample);
         }
+    }
+
+    public LocalDate extendLoan(long bookId, int extraDays, String secretKey) {
+        if (extraDays <= 0) {
+            throw new InvalidLoanPeriodException(extraDays);
+        }
+
+        String expectedSecret = config.getExtensionSecret();
+        if (expectedSecret == null || expectedSecret.isBlank() || !expectedSecret.equals(secretKey)) {
+            LOG.warn("Loan extension denied: invalid access key for bookId={}", bookId);
+            throw new AccessDeniedException("Invalid extension access key");
+        }
+
+        Book book = bookRepository.findById(bookId);
+        if (!book.isBorrowed()) {
+            throw new BookNotBorrowedException(bookId);
+        }
+
+        LocalDate newDueDate = book.getDueDate().plusDays(extraDays);
+        book.renewDueDate(newDueDate);
+        bookRepository.update(book);
+        LOG.info("Loan extended: bookId={}, new dueDate={}", bookId, newDueDate);
+        return newDueDate;
     }
 
     public Book getBookById(long id) {

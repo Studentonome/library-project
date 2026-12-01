@@ -1,5 +1,9 @@
 package org.library;
 
+import org.library.config.ApplicationConfig;
+import org.library.exception.AccessDeniedException;
+import org.library.exception.InvalidLoanPeriodException;
+import org.library.exception.LoanLimitExceededException;
 import org.library.model.Book;
 import org.library.model.Reader;
 import org.library.repository.BookRepository;
@@ -11,12 +15,16 @@ import org.library.exception.BookAlreadyBorrowedException;
 import org.library.exception.BookNotBorrowedException;
 import org.library.exception.ReaderNotFoundException;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.time.LocalDate;
 import java.util.List;
+import java.util.Properties;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -33,7 +41,8 @@ class LibraryTest {
     void setUp() {
         BookRepository bookRepository = new BookRepositoryImpl();
         ReaderRepository readerRepository = new ReaderRepositoryImpl();
-        library = new Library(bookRepository, readerRepository);
+        library = new Library(bookRepository, readerRepository, config(3, 5));
+        System.setProperty("library.extension.secret", "test-secret");
 
         reader1 = new Reader(1, "T-001", "Ivan Ivanov", "+375-900-22-33", "ivanov@mail.ru");
         reader2 = new Reader(2, "T-002", "Maria Petrova", "+375-900-55-66", null);
@@ -44,6 +53,19 @@ class LibraryTest {
         library.addBook(book1);
         library.addBook(new Book(2, "Crime and Punishment", "Fyodor Dostoevsky", "978-5-00000-002-8", 1866));
         library.addBook(new Book(3, "The Master and Margarita", "Mikhail Bulgakov", "978-5-00000-003-5", 1967));
+    }
+
+    @AfterEach
+    void clearSecret() {
+        System.clearProperty("library.extension.secret");
+    }
+
+    private static ApplicationConfig config(int maxBooks, int loanDays) {
+        Properties properties = new Properties();
+        properties.setProperty("app.environment", "test");
+        properties.setProperty("max.books.per.reader", String.valueOf(maxBooks));
+        properties.setProperty("loan.period.days", String.valueOf(loanDays));
+        return new ApplicationConfig(properties);
     }
 
     @Test
@@ -103,6 +125,54 @@ class LibraryTest {
                 () -> library.borrowBook(book1.getId(), 999),
                 "borrowing for an unknown reader must throw an exception");
         assertFalse(library.getBookById(book1.getId()).isBorrowed(), "the book must remain free");
+    }
+
+    @Test
+    void borrowSetsDueDateFromConfiguration() {
+        library.borrowBook(book1.getId(), reader1.getId());
+
+        assertEquals(LocalDate.now().plusDays(5), library.getBookById(book1.getId()).getDueDate(),
+                "due date must be calculated from loan.period.days");
+    }
+
+    @Test
+    void borrowingAboveConfiguredLimitIsRejected() {
+        library.borrowBook(1, reader1.getId());
+        library.borrowBook(2, reader1.getId());
+        library.borrowBook(3, reader1.getId());
+        library.addBook(new Book(4, "Anna Karenina", "Leo Tolstoy", "978-5-00000-004-2", 1877));
+
+        assertThrows(LoanLimitExceededException.class,
+                () -> library.borrowBook(4, reader1.getId()),
+                "a reader must not hold more books than max.books.per.reader");
+    }
+
+    @Test
+    void extensionWithInvalidPeriodIsRejected() {
+        library.borrowBook(book1.getId(), reader1.getId());
+
+        assertThrows(InvalidLoanPeriodException.class,
+                () -> library.extendLoan(book1.getId(), 0, "test-secret"),
+                "a non-positive loan period must be rejected");
+    }
+
+    @Test
+    void extensionWithWrongSecretIsDenied() {
+        library.borrowBook(book1.getId(), reader1.getId());
+
+        assertThrows(AccessDeniedException.class,
+                () -> library.extendLoan(book1.getId(), 7, "wrong-key"),
+                "the extension operation must require the access key");
+    }
+
+    @Test
+    void extensionWithValidSecretMovesDueDate() {
+        library.borrowBook(book1.getId(), reader1.getId());
+
+        LocalDate newDueDate = library.extendLoan(book1.getId(), 7, "test-secret");
+
+        assertNotNull(newDueDate, "the extension must return a new due date");
+        assertEquals(LocalDate.now().plusDays(12), newDueDate, "7 extra days must be added to the due date");
     }
 
     @Test

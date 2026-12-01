@@ -1,5 +1,10 @@
 package org.library;
 
+import org.library.config.ApplicationConfig;
+import org.library.exception.AccessDeniedException;
+import org.library.exception.ConfigurationException;
+import org.library.exception.InvalidLoanPeriodException;
+import org.library.exception.LoanLimitExceededException;
 import org.library.model.Book;
 import org.library.model.Reader;
 import org.library.monitoring.MetricsServer;
@@ -17,12 +22,22 @@ import java.nio.charset.StandardCharsets;
 public class Main {
 
     public static void main(String[] args) throws IOException {
+        ApplicationConfig config;
+        try {
+            config = ApplicationConfig.load();
+        } catch (ConfigurationException e) {
+            System.err.println("Configuration error: " + e.getMessage());
+            return;
+        }
         BookRepository bookRepository = new BookRepositoryImpl();
         ReaderRepository readerRepository = new ReaderRepositoryImpl();
-        Library library = new Library(bookRepository, readerRepository);
+        Library library = new Library(bookRepository, readerRepository, config);
 
         MetricsServer.start();
         System.out.println("Metrics endpoint: http://localhost:" + MetricsServer.PORT + "/metrics\n");
+        System.out.println("Configuration: environment=" + config.getEnvironment()
+                + ", max.books.per.reader=" + config.getMaxBooksPerReader()
+                + ", loan.period.days=" + config.getLoanPeriodDays() + "\n");
 
         System.out.println("=== Library scenario ===\n");
 
@@ -103,6 +118,39 @@ public class Main {
                 + (library.isEmailValid(ivanov) ? "valid" : "invalid"));
         System.out.println("   " + petrova.getFullName() + ": "
                 + (library.isEmailValid(petrova) ? "valid" : "invalid"));
+
+        System.out.println();
+
+        Reader limitReader = new Reader(3, "T-003", "Petr Sidorov", "+375-900-777-88-99", null);
+        library.addReader(limitReader);
+        library.addBook(new Book(4, "Anna Karenina", "Leo Tolstoy", "978-5-00000-004-2", 1877));
+        library.addBook(new Book(5, "The Idiot", "Fyodor Dostoevsky", "978-5-00000-005-9", 1869));
+        System.out.println("12. Lending limit=" + config.getMaxBooksPerReader() + ":");
+        for (long id = 2; id <= 5; id++) {
+            try {
+                library.borrowBook(id, limitReader.getId());
+                System.out.println("   borrowed " + id + ", due " + library.getBookById(id).getDueDate());
+            } catch (LoanLimitExceededException e) {
+                System.out.println("   stopped: " + e.getMessage());
+                break;
+            }
+        }
+        try {
+            library.extendLoan(2, 0, null);
+        } catch (InvalidLoanPeriodException e) {
+            System.out.println("13. Invalid period rejected: " + e.getMessage());
+        }
+        try {
+            library.extendLoan(2, 7, "wrong-key");
+        } catch (AccessDeniedException e) {
+            System.out.println("14. Wrong key denied: " + e.getMessage());
+        }
+        String secret = config.getExtensionSecret();
+        if (secret == null || secret.isBlank()) {
+            System.out.println("   Secret is not set; extension skipped");
+        } else {
+            System.out.println("   Extended, due " + library.extendLoan(2, 7, secret));
+        }
 
         System.out.println();
         System.out.println("Metrics are served at http://localhost:" + MetricsServer.PORT + "/metrics");

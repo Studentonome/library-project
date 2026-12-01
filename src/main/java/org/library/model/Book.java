@@ -1,5 +1,7 @@
 package org.library.model;
 
+import java.time.LocalDate;
+
 public class Book {
 
     private final long id;
@@ -10,6 +12,8 @@ public class Book {
 
     /** Reader id that currently holds the book; null if the book is free. */
     private Long readerId;
+
+    private LocalDate dueDate;
 
     public Book(long id, String title, String author, String isbn, int year) {
         this.id = id;
@@ -44,17 +48,27 @@ public class Book {
         return readerId;
     }
 
+    public LocalDate getDueDate() {
+        return dueDate;
+    }
+
     /** @return true if the book is held by a reader */
     public boolean isBorrowed() {
         return readerId != null;
     }
 
-    public void borrowTo(long readerId) {
+    public void borrowTo(long readerId, LocalDate dueDate) {
         this.readerId = readerId;
+        this.dueDate = dueDate;
+    }
+
+    public void renewDueDate(LocalDate dueDate) {
+        this.dueDate = dueDate;
     }
 
     public void returnToFund() {
         this.readerId = null;
+        this.dueDate = null;
     }
 
     @Override
@@ -65,6 +79,7 @@ public class Book {
                 + ", isbn='" + isbn + '\''
                 + ", year=" + year
                 + ", readerId=" + readerId
+                + ", dueDate=" + dueDate
                 + '}';
     }
 }

@@ -18,3 +18,6 @@ buildNumber.properties
 
 # Logging output
 logs/
+
+# Local configuration with secrets (dev.properties and test.properties stay in Git)
+config/local.properties
