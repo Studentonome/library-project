@@ -27,6 +27,11 @@ public class Main {
             config = ApplicationConfig.load();
         } catch (ConfigurationException e) {
             System.err.println("Configuration error: " + e.getMessage());
+            System.exit(1);
+            return;
+        }
+        if (Boolean.getBoolean("app.demo")) {
+            System.exit(Demo.verify(config));
             return;
         }
         BookRepository bookRepository = new BookRepositoryImpl();

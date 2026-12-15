@@ -15,6 +15,12 @@ java "-Dapp.config=config/test.properties" -jar target/library-project-1.0-SNAPS
 
 Выход из приложения: команда `quit`.
 
+Дымовой сценарий без интерактивного ввода (используется Jenkins):
+
+```bash
+java "-Dapp.config=config/dev.properties" -Dapp.demo=true -jar target/library-project-1.0-SNAPSHOT.jar
+```
+
 ## Проверка конфигурации
 
 ```bash
